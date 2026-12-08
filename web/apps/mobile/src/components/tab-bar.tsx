@@ -24,9 +24,11 @@ export function TabBar(props: {
   active: RoomTab
   /** Active transfers, shown as a badge on Transfers. */
   transferCount: number
+  /** Chat messages from others since Chat was last open, shown as a badge. */
+  unreadChat: number
   onSelect: (tab: RoomTab) => void
 }) {
-  const { theme, active, onSelect, transferCount } = props
+  const { theme, active, onSelect, transferCount, unreadChat } = props
 
   return (
     <View
@@ -42,7 +44,9 @@ export function TabBar(props: {
           accessibilityLabel={
             tab === "transfers" && transferCount > 0
               ? `${strings[tab]}, ${transferCount} ${strings.active}`
-              : strings[tab]
+              : tab === "chat" && unreadChat > 0
+                ? strings.chatUnread(unreadChat)
+                : strings[tab]
           }
           accessibilityState={{ selected: active === tab }}
           onPress={() => onSelect(tab)}
@@ -59,10 +63,11 @@ export function TabBar(props: {
           >
             {glyphs[tab]}
           </Text>
-          {tab === "transfers" && transferCount > 0 ? (
+          {(tab === "transfers" && transferCount > 0) ||
+          (tab === "chat" && unreadChat > 0) ? (
             <View style={[styles.badge, { backgroundColor: theme.primary }]}>
               <Text style={[styles.badgeText, { color: theme.onPrimary }]}>
-                {transferCount}
+                {tab === "chat" ? unreadChat : transferCount}
               </Text>
             </View>
           ) : null}
