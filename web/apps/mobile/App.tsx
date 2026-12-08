@@ -50,11 +50,44 @@ export default function App() {
   const [entries, setEntries] = useState<RemoteEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(startupRooms.error)
-  const [transfers, setTransfers] = useState<Record<string, Transfer>>({})
+  const [transferState, setTransferState] = useState<{
+    items: Record<string, Transfer>
+    history: number[]
+    hasSample: boolean
+  }>({ items: {}, history: [], hasSample: false })
+  const [unreadChat, setUnreadChat] = useState(0)
+  const messagesRef = useRef<ChatMessage[]>([])
+  // Home also closes Chat, even when Chat remains the selected room tab.
+  const openTabRef = useRef<RoomTab | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [roster, setRoster] = useState<RosterMember[]>([])
   // From the Go core after a join, held in memory only. Never log or store it.
   const [roomCode, setRoomCode] = useState("")
+
+  const transfers = Object.values(transferState.items)
+  const totalSpeed = transferState.hasSample
+    ? transfers.reduce(
+        (total, item) =>
+          total + (item.state === "running" ? (item.speed ?? 0) : 0),
+        0
+      )
+    : undefined
+
+  const selectTab = useCallback((destination: RoomTab) => {
+    openTabRef.current = destination
+    setTab(destination)
+    if (destination === "chat") setUnreadChat(0)
+  }, [])
+
+  const openRoom = () => {
+    selectTab(tab)
+    setInRoom(true)
+  }
+
+  const goHome = useCallback(() => {
+    openTabRef.current = null
+    setInRoom(false)
+  }, [])
 
   const reloadRooms = useCallback(() => {
     try {
@@ -108,7 +141,10 @@ export default function App() {
     setEntries([])
     setPath("")
     setCode("")
-    setTransfers({})
+    setTransferState({ items: {}, history: [], hasSample: false })
+    messagesRef.current = []
+    openTabRef.current = null
+    setUnreadChat(0)
     setMessages([])
     setRoster([])
     setRoomCode("")
@@ -135,12 +171,12 @@ export default function App() {
         setScanning(false)
         if (readyRef.current && destination !== "home") {
           setInRoom(true)
-          setTab(destination)
+          selectTab(destination)
         } else {
-          setInRoom(false)
+          goHome()
         }
       }),
-    []
+    [selectTab, goHome]
   )
 
   const open = useCallback(async (dir: string) => {
@@ -177,7 +213,43 @@ export default function App() {
     if (room === null) return
     return core.onTransferEvent((event) => {
       if (event.type === "transfer") {
-        setTransfers((current) => ({ ...current, [event.id]: event }))
+        const now = Date.now()
+        setTransferState((current) => {
+          const previous = current.items[event.id]
+          let speed: number | undefined
+
+          if (
+            previous?.sampledAt !== undefined &&
+            event.state === "running" &&
+            event.done > previous.done &&
+            now > previous.sampledAt
+          ) {
+            const instant =
+              ((event.done - previous.done) * 1000) / (now - previous.sampledAt)
+            speed =
+              previous.speed === undefined
+                ? instant
+                : previous.speed * 0.6 + instant * 0.4
+          } else if (event.state === "running") {
+            speed = previous?.speed
+          }
+
+          const items = {
+            ...current.items,
+            [event.id]: { ...event, speed, sampledAt: now },
+          }
+          const total = Object.values(items).reduce(
+            (sum, item) =>
+              sum + (item.state === "running" ? (item.speed ?? 0) : 0),
+            0
+          )
+
+          return {
+            items,
+            history: [...current.history, total].slice(-12),
+            hasSample: current.hasSample || speed !== undefined,
+          }
+        })
       }
     })
   }, [room])
@@ -187,11 +259,15 @@ export default function App() {
     if (room === null) return
     return core.onChatEvent((event) => {
       if (event.type !== "chat") return
-      setMessages((current) =>
-        current.some((message) => message.id === event.id)
-          ? current
-          : [...current, event].slice(-200)
-      )
+      if (messagesRef.current.some((message) => message.id === event.id)) return
+
+      const next = [...messagesRef.current, event].slice(-200)
+      messagesRef.current = next
+      setMessages(next)
+
+      if (!event.mine && !event.history && openTabRef.current !== "chat") {
+        setUnreadChat((count) => count + 1)
+      }
     })
   }, [room])
 
@@ -262,6 +338,7 @@ export default function App() {
       if (!core.connected()) throw new Error(strings.roomEnded)
 
       readyRef.current = true
+      selectTab("files")
       setInRoom(true)
       setCode("")
       rememberRoom(joinedRoom)
@@ -325,9 +402,11 @@ export default function App() {
           entries={entries}
           loading={loading}
           error={error}
-          transfers={Object.values(transfers)}
-          onTab={setTab}
-          onHome={() => setInRoom(false)}
+          transfers={transfers}
+          totalSpeed={totalSpeed}
+          unreadChat={unreadChat}
+          onTab={selectTab}
+          onHome={goHome}
           onDismissError={() => setError("")}
           onLeave={() => void leave().catch(fail)}
           onOpen={open}
@@ -350,13 +429,15 @@ export default function App() {
           error={error}
           waitingFiles={pendingShare.length}
           seats={roster.length}
+          totalSpeed={totalSpeed}
+          speedHistory={transferState.history}
           onClearShare={() => setPending([])}
           onCodeChange={setCode}
           onJoin={() => void join()}
           onScan={() => setScanning(true)}
           onCancel={() => core.cancel()}
           onDismissError={() => setError("")}
-          onOpenRoom={() => setInRoom(true)}
+          onOpenRoom={openRoom}
         />
       )}
     </KeyboardAvoidingView>

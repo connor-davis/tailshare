@@ -13,6 +13,7 @@ import { MAX_SEATS, type SavedRoom } from "../../modules/tailshare-core"
 import { Alert } from "../components/alert"
 import { Button } from "../components/button"
 import { Hero } from "../components/hero"
+import { formatSpeed } from "../lib/format"
 import { strings } from "../strings"
 import type { Theme } from "../theme"
 
@@ -28,6 +29,10 @@ export function HomeScreen(props: {
   waitingFiles: number
   /** People in the live room, for its seat line. */
   seats: number
+  /** Bytes per second across running transfers; unset until the first sample. */
+  totalSpeed?: number
+  /** The last 12 total-speed samples, oldest first, for the sparkline. */
+  speedHistory: number[]
   onClearShare: () => void
   onCodeChange: (code: string) => void
   onJoin: () => void
@@ -46,6 +51,12 @@ export function HomeScreen(props: {
   const rooms = props.savedRooms.filter((saved) =>
     saved.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())
   )
+
+  const speedBars = [
+    ...Array<number>(Math.max(0, 12 - props.speedHistory.length)).fill(0),
+    ...props.speedHistory,
+  ]
+  const peakSpeed = Math.max(1, ...speedBars)
 
   const focusJoin = () => {
     setShowJoin(true)
@@ -270,6 +281,36 @@ export function HomeScreen(props: {
                     <Text style={{ color: theme.muted }}>
                       {strings.seatsCount(props.seats, MAX_SEATS)}
                     </Text>
+                    <View style={styles.liveSpeed}>
+                      <View
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                        style={styles.sparkline}
+                      >
+                        {speedBars.map((speed, index) => (
+                          <View
+                            key={index}
+                            style={[
+                              styles.speedBar,
+                              {
+                                height: Math.max(2, (speed / peakSpeed) * 28),
+                                backgroundColor: theme.primary,
+                              },
+                            ]}
+                          />
+                        ))}
+                      </View>
+                      {props.totalSpeed !== undefined ? (
+                        <Text style={{ color: theme.muted }}>
+                          <Text
+                            style={[styles.speedText, { color: theme.text }]}
+                          >
+                            {formatSpeed(props.totalSpeed)}
+                          </Text>{" "}
+                          {strings.speedRightNow}
+                        </Text>
+                      ) : null}
+                    </View>
                     <Button
                       theme={theme}
                       label={strings.openRoom}
@@ -367,5 +408,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  liveSpeed: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  sparkline: {
+    width: 120,
+    height: 28,
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 2,
+  },
+  speedBar: { flex: 1 },
+  speedText: { fontWeight: "700" },
   roomBody: { padding: 16, gap: 16 },
 })

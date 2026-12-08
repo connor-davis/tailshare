@@ -22,6 +22,10 @@ export function RoomScreen(props: {
   loading: boolean
   error: string
   transfers: Transfer[]
+  /** Bytes per second across running transfers; unset until the first sample. */
+  totalSpeed?: number
+  /** Chat messages from others since Chat was last open, shown as a badge. */
+  unreadChat: number
   onTab: (tab: RoomTab) => void
   onHome: () => void
   onDismissError: () => void
@@ -97,7 +101,11 @@ export function RoomScreen(props: {
             onSend={props.onSend}
           />
         ) : tab === "transfers" ? (
-          <TransfersScreen theme={theme} transfers={props.transfers} />
+          <TransfersScreen
+            theme={theme}
+            transfers={props.transfers}
+            totalSpeed={props.totalSpeed}
+          />
         ) : tab === "chat" ? (
           <ChatScreen
             theme={theme}
@@ -121,6 +129,7 @@ export function RoomScreen(props: {
           active={tab}
           onSelect={props.onTab}
           transferCount={activeTransfers}
+          unreadChat={props.unreadChat}
         />
       )}
     </View>
